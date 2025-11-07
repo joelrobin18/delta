@@ -45,19 +45,29 @@ import java.util.stream.Collectors;
 public class WriteSpec extends WorkloadSpec {
 
   /**
-   * Container for data file actions (adds) from a commit specification file.
+   * Container for data file actions (adds, deletion vector updates) from a commit specification
+   * file.
    *
-   * <p>This class is used to deserialize the JSON structure containing the list of files to add in
-   * a commit.
+   * <p>This class is used to deserialize the JSON structure containing the list of files to add and
+   * deletion vector updates to apply in a commit.
    */
   private static class DataFileOperations {
     @JsonProperty("adds")
     private ArrayList<DataFilesStatusSerde> adds;
 
+    @JsonProperty("dv_updates")
+    private ArrayList<DeletionVectorUpdateSerde> dvUpdates;
+
     /** @return the list of added data files in this commit. */
     @JsonIgnore
     public ArrayList<DataFilesStatusSerde> getAdds() {
       return adds;
+    }
+
+    /** @return the list of deletion vector updates in this commit. */
+    @JsonIgnore
+    public ArrayList<DeletionVectorUpdateSerde> getDvUpdates() {
+      return dvUpdates != null ? dvUpdates : new ArrayList<>();
     }
   }
 
@@ -93,6 +103,51 @@ public class WriteSpec extends WorkloadSpec {
         parsedStats = DataFileStatistics.deserializeFromJson(stats, schema);
       }
       return new DataFileStatus(path, size, modificationTime, parsedStats);
+    }
+  }
+
+  /**
+   * Serialization/deserialization wrapper for deletion vector updates.
+   *
+   * <p>This class represents the JSON structure for deletion vector updates on a specific data
+   * file. It specifies which rows should be deleted or restored (added back) within the file.
+   *
+   * <p>Example JSON structure:
+   *
+   * <pre>
+   * {
+   *   "path": "part-00000.parquet",
+   *   "rows_to_delete": [5, 10, 100],
+   *   "rows_to_add": [15, 25]
+   * }
+   * </pre>
+   */
+  private static class DeletionVectorUpdateSerde {
+    @JsonProperty("path")
+    private String path;
+
+    @JsonProperty("rows_to_add")
+    private List<Long> rowsToAdd;
+
+    @JsonProperty("rows_to_delete")
+    private List<Long> rowsToDelete;
+
+    /** @return the relative path to the data file to update. */
+    @JsonIgnore
+    public String getPath() {
+      return path;
+    }
+
+    /** @return the list of row indices to restore (un-delete). */
+    @JsonIgnore
+    public List<Long> getRowsToAdd() {
+      return rowsToAdd != null ? rowsToAdd : Collections.emptyList();
+    }
+
+    /** @return the list of row indices to delete. */
+    @JsonIgnore
+    public List<Long> getRowsToDelete() {
+      return rowsToDelete != null ? rowsToDelete : Collections.emptyList();
     }
   }
 
@@ -135,6 +190,22 @@ public class WriteSpec extends WorkloadSpec {
       return dataFileOps.adds.stream()
           .map(file -> file.toDataFileStatus(schema))
           .collect(Collectors.toList());
+    }
+
+    /**
+     * Parses the data_files file and returns the list of deletion vector updates.
+     *
+     * @param specPath the base path where the commit file is located
+     * @return list of deletion vector updates
+     * @throws IOException if there's an error reading or parsing the file
+     */
+    public List<DeletionVectorUpdateSerde> readDvUpdates(String specPath) throws IOException {
+      ObjectMapper mapper = new ObjectMapper();
+      String commitFilePath = new Path(specPath, getDataFilesPath()).toString();
+
+      DataFileOperations dataFileOps =
+          mapper.readValue(new File(commitFilePath), DataFileOperations.class);
+      return dataFileOps.getDvUpdates();
     }
   }
 

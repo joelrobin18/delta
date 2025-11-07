@@ -1,0 +1,22 @@
+{
+  "adds": [
+    {
+      "path": "dummy_data_b.parquet",
+      "size": 2048,
+      "modification_time": 1712091404545,
+      "stats": "{\"numRecords\":20,\"minValues\":{\"letter\":\"a\",\"number\":1,\"a_float\":1.1},\"maxValues\":{\"letter\":\"t\",\"number\":20,\"a_float\":20.20},\"nullCount\":{\"letter\":0,\"number\":0,\"a_float\":0}}"
+    }
+  ],
+  "dv_updates": [
+    {
+      "path": "dummy_data_a.parquet",
+      "rows_to_delete": [5, 10, 100],
+      "rows_to_add": [15, 25, 30]
+    },
+    {
+      "path": "part-00000.parquet",
+      "rows_to_delete": [1, 2, 3],
+      "rows_to_add": []
+    }
+  ]
+}
