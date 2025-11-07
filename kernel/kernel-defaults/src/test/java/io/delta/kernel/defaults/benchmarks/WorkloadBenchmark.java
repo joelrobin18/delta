@@ -72,10 +72,77 @@ public class WorkloadBenchmark<T> {
   }
 
   /**
+   * Configuration class to hold benchmark CLI arguments.
+   */
+  private static class BenchmarkConfig {
+    String includeTest = null;
+    int warmupIterations = 3;
+    int measurementIterations = 5;
+    int warmupTime = 1; // in seconds
+    int measurementTime = 1; // in seconds
+
+    /**
+     * Parse command line arguments and populate the configuration.
+     *
+     * @param args Command line arguments
+     */
+    static BenchmarkConfig parseArgs(String[] args) {
+      BenchmarkConfig config = new BenchmarkConfig();
+      for (int i = 0; i < args.length; i++) {
+        String arg = args[i];
+        switch (arg) {
+          case "--include-test":
+            if (i + 1 < args.length) {
+              config.includeTest = args[++i];
+            } else {
+              throw new IllegalArgumentException("--include-test requires a value");
+            }
+            break;
+          case "--warmup-iterations":
+            if (i + 1 < args.length) {
+              config.warmupIterations = Integer.parseInt(args[++i]);
+            } else {
+              throw new IllegalArgumentException("--warmup-iterations requires an integer value");
+            }
+            break;
+          case "--measurement-iterations":
+            if (i + 1 < args.length) {
+              config.measurementIterations = Integer.parseInt(args[++i]);
+            } else {
+              throw new IllegalArgumentException(
+                  "--measurement-iterations requires an integer value");
+            }
+            break;
+          case "--warmup-time":
+            if (i + 1 < args.length) {
+              config.warmupTime = Integer.parseInt(args[++i]);
+            } else {
+              throw new IllegalArgumentException("--warmup-time requires an integer value");
+            }
+            break;
+          case "--measurement-time":
+            if (i + 1 < args.length) {
+              config.measurementTime = Integer.parseInt(args[++i]);
+            } else {
+              throw new IllegalArgumentException("--measurement-time requires an integer value");
+            }
+            break;
+          default:
+            throw new IllegalArgumentException("Unknown argument: " + arg);
+        }
+      }
+      return config;
+    }
+  }
+
+  /**
    * TODO: In the future, this can be extracted so that new benchmarks with custom BenchmarkStates
    * can be easily constructed.
    */
   public static void main(String[] args) throws RunnerException, IOException {
+    // Parse command line arguments
+    BenchmarkConfig config = BenchmarkConfig.parseArgs(args);
+
     // Get workload specs from the workloads directory
     List<WorkloadSpec> workloadSpecs = BenchmarkUtils.loadAllWorkloads(WORKLOAD_SPECS_DIR);
     if (workloadSpecs.isEmpty()) {
@@ -86,8 +153,20 @@ public class WorkloadBenchmark<T> {
     // Parse the Json specs from the json paths
     List<WorkloadSpec> filteredSpecs = new ArrayList<>();
     for (WorkloadSpec spec : workloadSpecs) {
-      // TODO(#5420): In the future, we can filter specific workloads using command line args here.
       filteredSpecs.addAll(spec.getWorkloadVariants());
+    }
+
+    // Filter workload specs by name if --include-test is specified
+    if (config.includeTest != null) {
+      final String testFilter = config.includeTest;
+      filteredSpecs =
+          filteredSpecs.stream()
+              .filter(variant -> variant.getFullName().contains(testFilter))
+              .collect(java.util.stream.Collectors.toList());
+      if (filteredSpecs.isEmpty()) {
+        throw new RunnerException(
+            "No workloads matched the filter: " + config.includeTest);
+      }
     }
 
     // Convert paths into a String array for JMH. JMH requires that parameters be of type String[].
@@ -101,12 +180,11 @@ public class WorkloadBenchmark<T> {
             .param("workloadSpecJson", workloadSpecsArray)
             // TODO: In the future, this can be extended to support multiple engines.
             .param("engineName", "default")
-            // TODO(#5420): Allow configuring forks, warmup, and measurement via command line args.
             .forks(1)
-            .warmupIterations(3) // Proper warmup for production benchmarks
-            .measurementIterations(5) // Proper measurement iterations for production benchmarks
-            .warmupTime(TimeValue.seconds(1))
-            .measurementTime(TimeValue.seconds(1))
+            .warmupIterations(config.warmupIterations)
+            .measurementIterations(config.measurementIterations)
+            .warmupTime(TimeValue.seconds(config.warmupTime))
+            .measurementTime(TimeValue.seconds(config.measurementTime))
             .addProfiler(KernelMetricsProfiler.class)
             .build();
 
