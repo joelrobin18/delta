@@ -45,19 +45,28 @@ import java.util.stream.Collectors;
 public class WriteSpec extends WorkloadSpec {
 
   /**
-   * Container for data file actions (adds) from a commit specification file.
+   * Container for data file actions (adds and removes) from a commit specification file.
    *
-   * <p>This class is used to deserialize the JSON structure containing the list of files to add in
-   * a commit.
+   * <p>This class is used to deserialize the JSON structure containing the list of files to add
+   * and remove in a commit.
    */
   private static class DataFileOperations {
     @JsonProperty("adds")
     private ArrayList<DataFilesStatusSerde> adds;
 
+    @JsonProperty("removes")
+    private ArrayList<DataFilesStatusSerde> removes;
+
     /** @return the list of added data files in this commit. */
     @JsonIgnore
     public ArrayList<DataFilesStatusSerde> getAdds() {
       return adds;
+    }
+
+    /** @return the list of removed data files in this commit. */
+    @JsonIgnore
+    public ArrayList<DataFilesStatusSerde> getRemoves() {
+      return removes;
     }
   }
 
@@ -97,6 +106,31 @@ public class WriteSpec extends WorkloadSpec {
   }
 
   /**
+   * Container for both add and remove actions in a commit.
+   *
+   * <p>This class holds the lists of files to be added and removed in a single commit.
+   */
+  public static class CommitActions {
+    private final List<DataFileStatus> adds;
+    private final List<DataFileStatus> removes;
+
+    public CommitActions(List<DataFileStatus> adds, List<DataFileStatus> removes) {
+      this.adds = adds != null ? adds : Collections.emptyList();
+      this.removes = removes != null ? removes : Collections.emptyList();
+    }
+
+    /** @return the list of files to add in this commit */
+    public List<DataFileStatus> getAdds() {
+      return adds;
+    }
+
+    /** @return the list of files to remove in this commit */
+    public List<DataFileStatus> getRemoves() {
+      return removes;
+    }
+  }
+
+  /**
    * Container for a single commit's configuration.
    *
    * <p>Each commit references a file containing the Delta log JSON actions (add/remove files) to be
@@ -123,18 +157,32 @@ public class WriteSpec extends WorkloadSpec {
      * Parses the data_files file and returns the list of added and removed data files.
      *
      * @param specPath the base path where the commit file is located
+     * @param schema the table schema used to parse file statistics
+     * @return CommitActions containing both add and remove operations
      * @throws IOException if there's an error reading or parsing the file
      */
-    public List<DataFileStatus> readDataFiles(String specPath, StructType schema)
-        throws IOException {
+    public CommitActions readDataFiles(String specPath, StructType schema) throws IOException {
       ObjectMapper mapper = new ObjectMapper();
       String commitFilePath = new Path(specPath, getDataFilesPath()).toString();
 
       DataFileOperations dataFileOps =
           mapper.readValue(new File(commitFilePath), DataFileOperations.class);
-      return dataFileOps.adds.stream()
-          .map(file -> file.toDataFileStatus(schema))
-          .collect(Collectors.toList());
+
+      List<DataFileStatus> adds =
+          dataFileOps.getAdds() != null
+              ? dataFileOps.getAdds().stream()
+                  .map(file -> file.toDataFileStatus(schema))
+                  .collect(Collectors.toList())
+              : Collections.emptyList();
+
+      List<DataFileStatus> removes =
+          dataFileOps.getRemoves() != null
+              ? dataFileOps.getRemoves().stream()
+                  .map(file -> file.toDataFileStatus(schema))
+                  .collect(Collectors.toList())
+              : Collections.emptyList();
+
+      return new CommitActions(adds, removes);
     }
   }
 

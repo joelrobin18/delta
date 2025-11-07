@@ -47,7 +47,7 @@ import org.openjdk.jmh.infra.Blackhole;
 public class WriteRunner extends WorkloadRunner {
   private final Engine engine;
   private final WriteSpec workloadSpec;
-  private final List<List<DataFileStatus>> commitContents;
+  private final List<WriteSpec.CommitActions> commitContents;
   private Snapshot currentSnapshot;
   private Set<String> initialDeltaLogFiles;
 
@@ -104,12 +104,15 @@ public class WriteRunner extends WorkloadRunner {
    * from each transaction to avoid reloading from disk, which makes the benchmark more efficient
    * and realistic.
    *
+   * <p>Note: Currently only add actions are processed. Remove actions will be supported once the
+   * kernel API provides the necessary functionality.
+   *
    * @param blackhole The Blackhole to consume results and avoid dead code elimination.
    */
   @Override
   public void executeAsBenchmark(Blackhole blackhole) throws Exception {
     // Execute all commits in sequence
-    for (List<DataFileStatus> actions : commitContents) {
+    for (WriteSpec.CommitActions commitActions : commitContents) {
       UpdateTableTransactionBuilder txnBuilder =
           currentSnapshot.buildUpdateTableTransaction("Delta-Kernel-Benchmarks", Operation.WRITE);
 
@@ -117,9 +120,11 @@ public class WriteRunner extends WorkloadRunner {
       Row txnState = txn.getTransactionState(engine);
       DataWriteContext writeContext =
           Transaction.getWriteContext(engine, txnState, new HashMap<>() /* partitionValues */);
+
+      // TODO: Process remove actions once kernel support is available
       CloseableIterator<Row> add_actions =
           Transaction.generateAppendActions(
-              engine, txnState, toCloseableIterator(actions.iterator()), writeContext);
+              engine, txnState, toCloseableIterator(commitActions.getAdds().iterator()), writeContext);
       TransactionCommitResult result =
           txn.commit(engine, CloseableIterable.inMemoryIterable(add_actions));
 
